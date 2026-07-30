@@ -8,10 +8,25 @@
     "dev": "node server.js"
   },
   "dependencies": {
+    "@capacitor/android": "^8.4.2",
+    "@capacitor/cli": "^8.4.2",
+    "@capacitor/core": "^8.4.2",
     "express": "^4.22.2",
     "twilio": "^4.23.0"
   },
   "engines": {
     "node": ">=18"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maanu-sri/silentaid.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/maanu-sri/silentaid/issues"
+  },
+  "homepage": "https://github.com/maanu-sri/silentaid#readme"
 }
