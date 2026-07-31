@@ -128,9 +128,10 @@ async function tryAutoUnlock() {
 }
 
 /**
- * Explicit passkey unlock — used only as a fallback if auto-unlock
- * has no valid cache (e.g. after "Log out"), or to re-open on a
- * new browser/device.
+ * Explicit passkey unlock — reached after the user chooses to log
+ * out, or in the rare case the browser has lost the cached key on
+ * its own. There is no automatic "lock"; this only ever runs when
+ * the cache is intentionally or accidentally missing.
  */
 async function unlockAccount(passkey) {
   const raw = localStorage.getItem(SA_STORAGE_KEY);
@@ -178,7 +179,11 @@ async function saveAccount(profile) {
   return profile;
 }
 
-/** Manual "log out" — clears the cache so a passkey is required on next open. */
+/**
+ * Logout — an explicit, user-initiated action (not an automatic lock).
+ * Clears only the cached key, so the passkey is required the next
+ * time the app is opened. The encrypted profile itself is untouched.
+ */
 function logOutDevice() {
   localStorage.removeItem(SA_CACHED_KEY);
   clearSessionKey();

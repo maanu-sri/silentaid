@@ -139,11 +139,44 @@
 
   .grid-container { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-bottom: 20px; }
   .card {
+    position: relative; overflow: hidden;
     background-color: var(--surface); border-radius: 16px; height: 104px; display: flex;
     flex-direction: column; align-items: center; justify-content: center; font-size: 15px;
     font-weight: 700; color: white; cursor: pointer; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.12);
     transition: transform 0.1s ease; user-select: none; gap: 8px; border: none;
   }
+
+  /* ---------- Full-screen "bloom" page (feature: Pain/Help/Breathing/
+     Water/Ambulance/Police/Toilet open a dedicated screen with a
+     blooming animation + the card's name) ---------- */
+  #screen-bloom.active { align-items: center; justify-content: center; position: relative; }
+  .bloom-back-btn {
+    position: absolute; top: 16px; left: 12px; background: rgba(255,255,255,0.18); border: none;
+    color: white; width: 42px; height: 42px; border-radius: 50%; font-size: 18px; cursor: pointer;
+  }
+  .bloom-page-inner { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 20px; }
+  .bloom-stage { position: relative; width: 220px; height: 220px; display: flex; align-items: center; justify-content: center; }
+  .bloom-ring {
+    position: absolute; inset: 0; border: 3px solid rgba(255,255,255,0.6); border-radius: 50%;
+    animation: bloom-ring-anim 2.4s ease-out infinite; opacity: 0;
+  }
+  .bloom-ring.r2 { animation-delay: 0.8s; }
+  .bloom-ring.r3 { animation-delay: 1.6s; }
+  @keyframes bloom-ring-anim {
+    0% { transform: scale(0.35); opacity: 0; }
+    12% { opacity: 0.9; }
+    100% { transform: scale(1.25); opacity: 0; }
+  }
+  .bloom-icon-core {
+    width: 118px; height: 118px; border-radius: 50%; background: rgba(255,255,255,0.2);
+    display: flex; align-items: center; justify-content: center; font-size: 50px; color: white;
+    z-index: 2; animation: bloom-core-pulse 2.4s ease-in-out infinite;
+  }
+  @keyframes bloom-core-pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.08); }
+  }
+  .bloom-page-label { font-size: 26px; font-weight: 800; color: white; letter-spacing: 0.4px; text-align: center; }
   .card i { font-size: 24px; }
   .card:active { transform: scale(0.96); }
   .card.pain { background-color: var(--c-pain); }
@@ -155,9 +188,6 @@
   .card.police { background-color: var(--c-police); }
   .card.toilet { background-color: var(--c-toilet); }
   .card.contact { background-color: var(--c-contact); }
-
-  .contacts-section { background: var(--surface); border-radius: 16px; padding: 16px; margin-bottom: 8px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.08); }
-  .contacts-section h2 { margin: 0 0 12px; font-size: 15px; color: var(--text); display: flex; align-items: center; gap: 8px; }
 
   .footer-link-row { text-align: center; padding: 4px 0 24px; }
   .footer-link-row button { background: none; border: none; color: var(--text-muted); font-size: 12px; text-decoration: underline; cursor: pointer; }
@@ -313,7 +343,7 @@
       </select>
       <button class="icon-btn" title="How your data is protected" onclick="openEncryptionInfo()"><i class="fa-solid fa-shield-halved"></i></button>
       <button class="icon-btn" title="Edit profile" onclick="openEditProfile()"><i class="fa-solid fa-gear"></i></button>
-      <button class="icon-btn" title="Lock app" onclick="lockApp()"><i class="fa-solid fa-lock"></i></button>
+      <button class="icon-btn" title="Log out" onclick="handleLogOut()"><i class="fa-solid fa-right-from-bracket"></i></button>
     </div>
   </div>
 
@@ -325,28 +355,28 @@
     </button>
 
     <div class="grid-container">
-      <button class="card pain" onclick="startSOS('manual', 'Pain')">
+      <button class="card pain" onclick="openBloomPage('pain')">
         <i class="fa-solid fa-face-frown-open"></i><span id="txt-card-pain">Pain</span>
       </button>
-      <button class="card help" onclick="startSOS('manual', 'Help')">
+      <button class="card help" onclick="openBloomPage('help')">
         <i class="fa-solid fa-hands-helping"></i><span id="txt-card-help">Help</span>
       </button>
       <button class="card medicine" onclick="openMedicineModal()">
         <i class="fa-solid fa-capsules"></i><span id="txt-card-medicine">Medicine</span>
       </button>
-      <button class="card breathing" onclick="startSOS('manual', 'Breathing')">
+      <button class="card breathing" onclick="openBloomPage('breathing')">
         <i class="fa-solid fa-lungs"></i><span id="txt-card-breathing">Breathing</span>
       </button>
-      <button class="card water" onclick="startSOS('manual', 'Water')">
+      <button class="card water" onclick="openBloomPage('water')">
         <i class="fa-solid fa-droplet"></i><span id="txt-card-water">Water</span>
       </button>
-      <button class="card ambulance" onclick="startSOS('manual', 'Ambulance')">
+      <button class="card ambulance" onclick="openBloomPage('ambulance')">
         <i class="fa-solid fa-truck-medical"></i><span id="txt-card-ambulance">Ambulance</span>
       </button>
-      <button class="card police" onclick="startSOS('manual', 'Police')">
+      <button class="card police" onclick="openBloomPage('police')">
         <i class="fa-solid fa-shield-halved"></i><span id="txt-card-police">Police</span>
       </button>
-      <button class="card toilet" onclick="startSOS('manual', 'Toilet')">
+      <button class="card toilet" onclick="openBloomPage('toilet')">
         <i class="fa-solid fa-restroom"></i><span id="txt-card-toilet">Toilet</span>
       </button>
       <button class="card contact" onclick="openContactsModal()">
@@ -354,14 +384,23 @@
       </button>
     </div>
 
-    <div class="contacts-section">
-      <h2 id="txt-contacts-section-title"><i class="fa-solid fa-address-book"></i> Emergency Contacts</h2>
-      <div id="dashboard-contacts-list"></div>
-    </div>
-
     <div class="footer-link-row">
       <button onclick="openEncryptionInfo()" id="txt-footer-encryption-link">How is my data protected?</button>
     </div>
+  </div>
+</div>
+
+<!-- ============ SCREEN: Bloom (Pain/Help/Breathing/Water/Ambulance/Police/Toilet) ============ -->
+<div id="screen-bloom" class="screen">
+  <button class="bloom-back-btn" onclick="closeBloomPage()" title="Back"><i class="fa-solid fa-arrow-left"></i></button>
+  <div class="bloom-page-inner">
+    <div class="bloom-stage">
+      <div class="bloom-ring r1"></div>
+      <div class="bloom-ring r2"></div>
+      <div class="bloom-ring r3"></div>
+      <div class="bloom-icon-core"><i id="bloom-page-icon" class="fa-solid"></i></div>
+    </div>
+    <div class="bloom-page-label" id="bloom-page-label">--</div>
   </div>
 </div>
 
@@ -407,6 +446,15 @@
     <button class="modal-close-x" onclick="closeModal('edit-profile-modal')">✕</button>
     <h2><i class="fa-solid fa-user-pen" style="color:var(--accent);"></i> <span id="txt-edit-title">Edit Profile</span></h2>
 
+    <div id="ep-lock-box">
+      <p id="txt-ep-lock-desc" class="muted-text">Enter your passkey to update your medical info and contacts.</p>
+      <input type="password" id="ep-verify-passkey" placeholder="Passkey">
+      <p id="ep-verify-error" class="form-error" style="display:none;"></p>
+      <button class="btn-primary" onclick="verifyEditPasskey()" id="txt-ep-verify-btn">Verify &amp; Continue</button>
+    </div>
+
+    <div id="ep-form-box" style="display:none;">
+
     <label id="lbl-ep-name">Full Name</label>
     <input type="text" id="ep-fullname">
 
@@ -431,6 +479,7 @@
 
     <p id="ep-success" class="form-success" style="display:none;"></p>
     <button class="btn-primary" onclick="handleSaveEditedProfile()" id="txt-ep-save">Save Changes</button>
+    </div>
   </div>
 </div>
 

@@ -6,15 +6,16 @@ const LANG_STORAGE_KEY = 'sa_lang_pref';
 const SOS_COUNTDOWN_SECONDS = 5;
 
 let currentLang = localStorage.getItem(LANG_STORAGE_KEY) || 'en';
-let currentProfile = null;      // decrypted profile, only in memory while unlocked
+let currentProfile = null;      // decrypted profile, held in memory while the app is open
 let sosCountdownTimer = null;
 let sosCountdownValue = SOS_COUNTDOWN_SECONDS;
 let sosDispatched = false;
 let shakeControl = null;
+let alarmAudioCtx = null;
+let alarmInterval = null;
 
 /* ============================================================
-   i18n — English / Tamil / Hindi. Add more languages by adding
-   another key to this object; every UI string routes through it.
+   i18n — English / Tamil / Hindi.
    ============================================================ */
 const i18n = {
   en: {
@@ -46,10 +47,12 @@ const i18n = {
     encStep1: "You enter your passkey.",
     encStep2: "Your passkey is combined with a random code and put through 150,000 rounds of a one-way function to create a secret key — the key itself is never saved anywhere.",
     encStep3: "Your profile (name, medical info, contacts) is locked with that key using AES-256 encryption before it ever touches storage.",
-    encStep4: "Only the locked, unreadable data is saved on your device. Without your passkey, it cannot be opened.",
-    encStep5: "Your data is only sent anywhere automatically when you trigger an SOS — and then only to your chosen emergency contacts.",
+    encStep4: "Only the locked, unreadable data is saved on your device. Without your passkey, it cannot be opened by someone who doesn't have this device.",
+    encStep5: "Once you're logged in, the app opens straight to your dashboard. Your passkey is only asked for again if you want to update your medical info or contacts.",
     editTitle: "Edit Profile", epContactsHeading: "Emergency Contacts", epAddContact: "Add another contact",
     epSave: "Save Changes", epSaved: "Profile updated and re-encrypted.",
+    epLockDesc: "Enter your passkey to update your medical info and contacts.",
+    epVerifyBtn: "Verify & Continue", epWrongPasskey: "Incorrect passkey.",
     sosGenericLabel: "SOS", sosSourceShake: "Automatic Alert (Shake Detected)", sosSourceVolume: "Automatic Alert (Volume Button)",
     sosMedicalTitle: "Medical Info Being Sent", sosContactsTitle: "Contacts Being Alerted",
     sosStatusCounting: "Sending automatically in {n}s — cancel if this isn't a real emergency.",
@@ -60,7 +63,7 @@ const i18n = {
     sosStatusError: "Could not reach the server. Trying your messaging app instead…",
     cancelSOS: "CANCEL — This was not an emergency", closeSOS: "Close",
     toastAccountCreated: "Account created and encrypted on this device.",
-    toastCancelled: "SOS cancelled.", toastLocked: "App locked.",
+    toastCancelled: "SOS cancelled.", toastLoggedOut: "Logged out. Passkey required to open the app again.",
     toastResetDone: "Device data cleared."
   },
   ta: {
@@ -93,9 +96,11 @@ const i18n = {
     encStep2: "பாஸ்கீ ஒரு சீரற்ற குறியீட்டுடன் இணைக்கப்பட்டு 150,000 சுற்றுகள் செயலாக்கப்பட்டு ஒரு ரகசிய திறவுகோலை உருவாக்குகிறது — இது எங்கும் சேமிக்கப்படுவதில்லை.",
     encStep3: "உங்கள் சுயவிவரம் சேமிப்பகத்தை அடையும் முன் AES-256 மூலம் பூட்டப்படுகிறது.",
     encStep4: "பூட்டப்பட்ட, படிக்க முடியாத தரவு மட்டுமே சாதனத்தில் சேமிக்கப்படுகிறது.",
-    encStep5: "SOS தொடங்கும்போது மட்டுமே தரவு தானாக அனுப்பப்படும், அதுவும் உங்கள் தேர்ந்தெடுக்கப்பட்ட தொடர்புகளுக்கு மட்டும்.",
+    encStep5: "நீங்கள் உள்நுழைந்தவுடன், பயன்பாடு நேரடியாக டாஷ்போர்டைத் திறக்கும். மருத்துவத் தகவலை புதுப்பிக்க மட்டுமே பாஸ்கீ மீண்டும் கேட்கப்படும்.",
     editTitle: "சுயவிவரத்தைத் திருத்து", epContactsHeading: "அவசரகால தொடர்புகள்", epAddContact: "மேலும் ஒரு தொடர்பைச் சேர்க்கவும்",
     epSave: "மாற்றங்களைச் சேமி", epSaved: "சுயவிவரம் புதுப்பிக்கப்பட்டு மீண்டும் குறியாக்கம் செய்யப்பட்டது.",
+    epLockDesc: "மருத்துவத் தகவல் மற்றும் தொடர்புகளைப் புதுப்பிக்க பாஸ்கீயை உள்ளிடவும்.",
+    epVerifyBtn: "சரிபார்த்து தொடரவும்", epWrongPasskey: "தவறான பாஸ்கீ.",
     sosGenericLabel: "SOS", sosSourceShake: "தானியங்கி எச்சரிக்கை (குலுக்கல்)", sosSourceVolume: "தானியங்கி எச்சரிக்கை (வால்யூம் பொத்தான்)",
     sosMedicalTitle: "அனுப்பப்படும் மருத்துவ தகவல்", sosContactsTitle: "எச்சரிக்கப்படும் தொடர்புகள்",
     sosStatusCounting: "{n} வினாடிகளில் தானாக அனுப்பப்படும் — இது உண்மையான அவசரநிலை இல்லையெனில் ரத்து செய்யவும்.",
@@ -106,7 +111,7 @@ const i18n = {
     sosStatusError: "சர்வரை அடைய முடியவில்லை. செய்தி பயன்பாட்டை முயற்சிக்கிறது…",
     cancelSOS: "ரத்து — இது அவசரநிலை அல்ல", closeSOS: "மூடு",
     toastAccountCreated: "கணக்கு உருவாக்கப்பட்டு இந்த சாதனத்தில் குறியாக்கம் செய்யப்பட்டது.",
-    toastCancelled: "SOS ரத்து செய்யப்பட்டது.", toastLocked: "பயன்பாடு பூட்டப்பட்டது.",
+    toastCancelled: "SOS ரத்து செய்யப்பட்டது.", toastLoggedOut: "வெளியேறியது. மீண்டும் திறக்க பாஸ்கீ தேவை.",
     toastResetDone: "சாதன தரவு அழிக்கப்பட்டது."
   },
   hi: {
@@ -139,9 +144,11 @@ const i18n = {
     encStep2: "पासकी को एक रैंडम कोड के साथ मिलाकर 150,000 राउंड में प्रोसेस किया जाता है ताकि एक गुप्त कुंजी बने — यह कुंजी कभी सहेजी नहीं जाती।",
     encStep3: "आपकी प्रोफ़ाइल को स्टोरेज में जाने से पहले AES-256 एन्क्रिप्शन से लॉक किया जाता है।",
     encStep4: "डिवाइस पर केवल लॉक्ड, अपठनीय डेटा सहेजा जाता है।",
-    encStep5: "डेटा केवल SOS ट्रिगर होने पर ही अपने आप भेजा जाता है — और केवल आपके चुने हुए संपर्कों को।",
+    encStep5: "लॉग इन करने के बाद ऐप सीधे डैशबोर्ड खोलता है। पासकी केवल मेडिकल जानकारी या संपर्क अपडेट करने पर ही दोबारा पूछी जाती है।",
     editTitle: "प्रोफ़ाइल संपादित करें", epContactsHeading: "आपातकालीन संपर्क", epAddContact: "एक और संपर्क जोड़ें",
     epSave: "बदलाव सहेजें", epSaved: "प्रोफ़ाइल अपडेट होकर फिर से एन्क्रिप्ट की गई।",
+    epLockDesc: "मेडिकल जानकारी और संपर्क अपडेट करने के लिए पासकी दर्ज करें।",
+    epVerifyBtn: "सत्यापित करें और जारी रखें", epWrongPasskey: "गलत पासकी।",
     sosGenericLabel: "SOS", sosSourceShake: "स्वचालित अलर्ट (शेक डिटेक्ट)", sosSourceVolume: "स्वचालित अलर्ट (वॉल्यूम बटन)",
     sosMedicalTitle: "भेजी जा रही मेडिकल जानकारी", sosContactsTitle: "सूचित किए जा रहे संपर्क",
     sosStatusCounting: "{n} सेकंड में अपने आप भेजा जाएगा — अगर यह असली आपातकाल नहीं है तो रद्द करें।",
@@ -152,7 +159,7 @@ const i18n = {
     sosStatusError: "सर्वर तक नहीं पहुंच सका। मैसेजिंग ऐप आज़मा रहे हैं…",
     cancelSOS: "रद्द करें — यह आपातकाल नहीं था", closeSOS: "बंद करें",
     toastAccountCreated: "खाता बनाया गया और इस डिवाइस पर एन्क्रिप्ट किया गया।",
-    toastCancelled: "SOS रद्द किया गया।", toastLocked: "ऐप लॉक हो गया।",
+    toastCancelled: "SOS रद्द किया गया।", toastLoggedOut: "लॉग आउट हो गया। दोबारा खोलने के लिए पासकी चाहिए।",
     toastResetDone: "डिवाइस डेटा मिटा दिया गया।"
   }
 };
@@ -225,6 +232,8 @@ function applyTranslations() {
   setText('enc-step-5', 'encStep5');
 
   setText('txt-edit-title', 'editTitle');
+  setText('txt-ep-lock-desc', 'epLockDesc');
+  setText('txt-ep-verify-btn', 'epVerifyBtn');
   setText('lbl-ep-name', 'lblName');
   setText('lbl-ep-blood', 'lblBlood');
   setText('lbl-ep-allergies', 'lblAllergies');
@@ -242,8 +251,7 @@ function applyTranslations() {
 }
 
 /* ============================================================
-   Screen navigation (real view switching — feature 14: after
-   signing in, the dashboard opens as its own screen, no scroll)
+   Screen navigation
    ============================================================ */
 function showScreen(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -253,20 +261,15 @@ function showScreen(id) {
 
 function goFromStart() {
   showScreen('screen-auth');
-  if (hasStoredAccount()) {
-    document.getElementById('view-signup').style.display = 'none';
-    document.getElementById('view-unlock').style.display = 'block';
-  } else {
-    document.getElementById('view-signup').style.display = 'block';
-    document.getElementById('view-unlock').style.display = 'none';
-    document.getElementById('su-contacts-list').innerHTML = '';
-    addContactRow('su-contacts-list');
-  }
+  document.getElementById('view-signup').style.display = 'block';
+  document.getElementById('view-unlock').style.display = 'none';
+  document.getElementById('su-contacts-list').innerHTML = '';
+  addContactRow('su-contacts-list');
   applyTranslations();
 }
 
 /* ============================================================
-   Contact row builder (feature 7: multiple emergency contacts)
+   Contact row builder
    ============================================================ */
 let contactRowCounter = 0;
 function addContactRow(containerId, name = '', phone = '') {
@@ -299,8 +302,8 @@ function collectContacts(containerId) {
 }
 
 /* ============================================================
-   Signup (first-time login credentials: name, contacts, passkey,
-   medical data — feature 1 of App Working Flow)
+   Signup — first-time only. After this, the app skips straight
+   to the dashboard on every future open (see boot logic below).
    ============================================================ */
 async function handleSignupSubmit() {
   const errEl = document.getElementById('su-error');
@@ -325,7 +328,7 @@ async function handleSignupSubmit() {
     language: currentLang
   };
 
-  await createAccount(passkey, profile);
+  await createAccount(passkey, profile); // also caches the key so no passkey is needed next time
   currentProfile = profile;
   showToast(t('toastAccountCreated'));
   enterDashboard();
@@ -337,7 +340,11 @@ function showFormError(el, msg) {
 }
 
 /* ============================================================
-   Unlock (returning-user login)
+   Unlock screen — reached in two cases: (1) the user tapped
+   "Log out" and is now returning, or (2) the rare case where the
+   browser has lost the cached key on its own. There is no
+   automatic lock; in normal day-to-day use the app never asks for
+   the passkey after the first login.
    ============================================================ */
 async function handleUnlockSubmit() {
   const errEl = document.getElementById('unlock-error');
@@ -358,22 +365,28 @@ function confirmResetAccount() {
     wipeAccount();
     currentProfile = null;
     showToast(t('toastResetDone'));
-    goFromStart();
+    showScreen('screen-start');
   }
 }
 
-function lockApp() {
-  clearSessionKey();
+/**
+ * Logout — explicit, user-initiated only (there is no automatic
+ * lock). Clears the cached key so the passkey is required the next
+ * time the app is opened; the encrypted profile itself is kept.
+ */
+function handleLogOut() {
+  logOutDevice();
   currentProfile = null;
-  showToast(t('toastLocked'));
+  showToast(t('toastLoggedOut'));
   document.getElementById('unlock-passkey').value = '';
   showScreen('screen-auth');
   document.getElementById('view-signup').style.display = 'none';
   document.getElementById('view-unlock').style.display = 'block';
+  applyTranslations();
 }
 
 /* ============================================================
-   Dashboard entry (feature 14: dedicated next screen, no scroll)
+   Dashboard entry
    ============================================================ */
 function enterDashboard() {
   showScreen('screen-dashboard');
@@ -382,18 +395,49 @@ function enterDashboard() {
   if (sel) sel.value = currentLang;
 
   if (!shakeControl) {
-    shakeControl = initShakeDetection((source) => startSOS('shake', 'SOS'));
-    initVolumeButtonDetection((source) => startSOS('volume', 'SOS'));
-    // Motion permission on iOS needs a user gesture — request on first tap anywhere in dashboard.
+    shakeControl = initShakeDetection(() => startSOS('shake'));
+    initVolumeButtonDetection(() => startSOS('volume'));
+    // iOS motion permission + audio unlock both need a user gesture — piggyback on first tap.
     document.getElementById('screen-dashboard').addEventListener('click', () => {
       if (shakeControl && shakeControl.requestPermission) shakeControl.requestPermission();
+      primeAlarmAudio();
     }, { once: true });
   }
 }
 
 /* ============================================================
-   Medicine modal (feature 1 + 13: medical data visible ONLY here
-   and inside an actual SOS trigger — nowhere else)
+   Bloom page — Pain / Help / Breathing / Water / Ambulance /
+   Police / Toilet cards open a dedicated full-screen page with a
+   blooming animation and the card's name. No data is shown or
+   sent; it is purely a calming visual acknowledgement of the tap.
+   ============================================================ */
+const bloomConfig = {
+  pain: { icon: 'fa-face-frown-open', labelKey: 'cardPain', color: 'var(--c-pain)' },
+  help: { icon: 'fa-hands-helping', labelKey: 'cardHelp', color: 'var(--c-help)' },
+  breathing: { icon: 'fa-lungs', labelKey: 'cardBreathing', color: 'var(--c-breathing)' },
+  water: { icon: 'fa-droplet', labelKey: 'cardWater', color: 'var(--c-water)' },
+  ambulance: { icon: 'fa-truck-medical', labelKey: 'cardAmbulance', color: 'var(--c-ambulance)' },
+  police: { icon: 'fa-shield-halved', labelKey: 'cardPolice', color: 'var(--c-police)' },
+  toilet: { icon: 'fa-restroom', labelKey: 'cardToilet', color: 'var(--c-toilet)' }
+};
+
+function openBloomPage(category) {
+  const cfg = bloomConfig[category];
+  if (!cfg) return;
+  const screen = document.getElementById('screen-bloom');
+  screen.style.backgroundColor = cfg.color;
+  document.getElementById('bloom-page-icon').className = 'fa-solid ' + cfg.icon;
+  document.getElementById('bloom-page-label').innerText = t(cfg.labelKey);
+  showScreen('screen-bloom');
+}
+
+function closeBloomPage() {
+  showScreen('screen-dashboard');
+}
+
+/* ============================================================
+   Medicine modal — medical data visible ONLY here and during an
+   actual SOS trigger, nowhere else.
    ============================================================ */
 function openMedicineModal() {
   if (!currentProfile) return;
@@ -405,7 +449,9 @@ function openMedicineModal() {
 }
 
 /* ============================================================
-   Contacts modal (feature 2: call immediately)
+   Contacts modal — used by both the Contact card and the Police
+   card, plus shown again inside an SOS trigger. Not shown anywhere
+   else on the dashboard.
    ============================================================ */
 function openContactsModal() {
   if (!currentProfile) return;
@@ -438,15 +484,31 @@ function escapeHtml(str) {
 }
 
 /* ============================================================
-   Encryption info modal (feature 11)
+   Encryption info modal
    ============================================================ */
 function openEncryptionInfo() { openModal('encryption-info-modal'); }
 
 /* ============================================================
-   Edit profile modal
+   Edit profile — gated behind a passkey re-check. This is the
+   ONLY place the passkey is required after initial login.
    ============================================================ */
 function openEditProfile() {
   if (!currentProfile) return;
+  document.getElementById('ep-lock-box').style.display = 'block';
+  document.getElementById('ep-form-box').style.display = 'none';
+  document.getElementById('ep-verify-passkey').value = '';
+  document.getElementById('ep-verify-error').style.display = 'none';
+  openModal('edit-profile-modal');
+}
+
+async function verifyEditPasskey() {
+  const errEl = document.getElementById('ep-verify-error');
+  errEl.style.display = 'none';
+  const passkey = document.getElementById('ep-verify-passkey').value;
+
+  const ok = await verifyPasskeyForEdit(passkey);
+  if (!ok) return showFormError(errEl, t('epWrongPasskey'));
+
   document.getElementById('ep-fullname').value = currentProfile.fullName || '';
   document.getElementById('ep-bloodgroup').value = currentProfile.bloodGroup || '';
   document.getElementById('ep-allergies').value = currentProfile.allergies || '';
@@ -455,7 +517,9 @@ function openEditProfile() {
   const contacts = (currentProfile.contacts && currentProfile.contacts.length) ? currentProfile.contacts : [{ name: '', phone: '' }];
   contacts.forEach(c => addContactRow('ep-contacts-list', c.name, c.phone));
   document.getElementById('ep-success').style.display = 'none';
-  openModal('edit-profile-modal');
+
+  document.getElementById('ep-lock-box').style.display = 'none';
+  document.getElementById('ep-form-box').style.display = 'block';
 }
 
 async function handleSaveEditedProfile() {
@@ -482,29 +546,59 @@ function openModal(id) { document.getElementById(id).classList.add('open'); }
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 
 /* ============================================================
-   SOS trigger + countdown + cancel (features 3, 4, 5, 6, 9, 13)
-   ------------------------------------------------------------
-   Every trigger — manual card, manual SOS button, shake, or
-   volume buttons — funnels through here. This is the second,
-   user-facing layer of the false-alert safeguard: a visible
-   countdown with a large Cancel button. If untouched, it fires
-   automatically (important for SilentAid's purpose — the user
-   may be unable to interact), guaranteeing real emergencies are
-   never missed, while accidental triggers can always be stopped.
+   Alarm sound (feature: audible alert when SOS triggers)
+   Built with the Web Audio API — no external file needed.
    ============================================================ */
-const categoryKeyMap = {
-  'SOS': 'sosGenericLabel', 'Pain': 'cardPain', 'Help': 'cardHelp', 'Breathing': 'cardBreathing',
-  'Water': 'cardWater', 'Ambulance': 'cardAmbulance', 'Police': 'cardPolice', 'Toilet': 'cardToilet'
-};
+function primeAlarmAudio() {
+  try {
+    if (!alarmAudioCtx) alarmAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (alarmAudioCtx.state === 'suspended') alarmAudioCtx.resume();
+  } catch (e) { /* Web Audio unsupported — alarm will just stay silent */ }
+}
 
-function startSOS(source, category) {
+function startAlarmSound() {
+  try {
+    primeAlarmAudio();
+    if (!alarmAudioCtx) return;
+    let toneOn = false;
+    stopAlarmSound();
+    alarmInterval = setInterval(() => {
+      toneOn = !toneOn;
+      if (!toneOn) return;
+      const osc = alarmAudioCtx.createOscillator();
+      const gain = alarmAudioCtx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(880, alarmAudioCtx.currentTime);
+      osc.frequency.setValueAtTime(660, alarmAudioCtx.currentTime + 0.18);
+      gain.gain.value = 0.18;
+      osc.connect(gain).connect(alarmAudioCtx.destination);
+      osc.start();
+      osc.stop(alarmAudioCtx.currentTime + 0.35);
+    }, 450);
+  } catch (e) { /* ignore — alarm is a nice-to-have, never block the SOS flow */ }
+}
+
+function stopAlarmSound() {
+  if (alarmInterval) { clearInterval(alarmInterval); alarmInterval = null; }
+}
+
+/* ============================================================
+   SOS trigger + countdown + cancel
+   ------------------------------------------------------------
+   Only three things start this flow now: the manual SOS button,
+   a detected shake, or the volume-button pattern. Pain / Help /
+   Breathing / Water / Ambulance / Toilet no longer trigger it —
+   they are bloom-only. Medicine and Police/Contact open their
+   own read-only views instead.
+   ============================================================ */
+function startSOS(source) {
   if (!currentProfile) return;
   if (sosCountdownTimer) return; // already in progress
 
   sosDispatched = false;
   sosCountdownValue = SOS_COUNTDOWN_SECONDS;
 
-  let label = t(categoryKeyMap[category] || 'sosGenericLabel');
+  let label = t('sosGenericLabel');
   if (source === 'shake') label = t('sosSourceShake');
   if (source === 'volume') label = t('sosSourceVolume');
 
@@ -520,7 +614,11 @@ function startSOS(source, category) {
   const preview = document.getElementById('sos-contacts-preview');
   const contacts = currentProfile.contacts || [];
   preview.innerHTML = contacts.length
-    ? contacts.map(c => `<div class="info-row"><span>${escapeHtml(c.name)} — ${escapeHtml(c.phone)}</span></div>`).join('')
+    ? contacts.map(c => `
+        <div class="contact-list-item">
+          <div><div class="cname">${escapeHtml(c.name)}</div><div class="cphone">${escapeHtml(c.phone)}</div></div>
+          <a class="call-btn" href="tel:${encodeURIComponent(c.phone)}"><i class="fa-solid fa-phone"></i> ${t('callBtnLabel')}</a>
+        </div>`).join('')
     : `<p class="muted-text">${t('sosStatusNoContacts')}</p>`;
 
   const cancelBtn = document.getElementById('btn-cancel-sos');
@@ -529,6 +627,7 @@ function startSOS(source, category) {
   cancelBtn.style.display = 'block';
 
   document.getElementById('sos-overlay').classList.add('active');
+  startAlarmSound();
 
   sosCountdownTimer = setInterval(() => {
     sosCountdownValue--;
@@ -548,12 +647,9 @@ function cancelSOS() {
     clearInterval(sosCountdownTimer);
     sosCountdownTimer = null;
   }
-  if (!sosDispatched) {
-    document.getElementById('sos-overlay').classList.remove('active');
-    showToast(t('toastCancelled'));
-  } else {
-    document.getElementById('sos-overlay').classList.remove('active');
-  }
+  stopAlarmSound();
+  document.getElementById('sos-overlay').classList.remove('active');
+  if (!sosDispatched) showToast(t('toastCancelled'));
 }
 
 async function dispatchSOS(categoryLabel) {
@@ -583,6 +679,7 @@ async function dispatchSOS(categoryLabel) {
 }
 
 function finishSOSOverlay() {
+  stopAlarmSound();
   const cancelBtn = document.getElementById('btn-cancel-sos');
   cancelBtn.querySelector('#txt-cancel-sos').innerText = t('closeSOS');
   cancelBtn.onclick = () => document.getElementById('sos-overlay').classList.remove('active');
@@ -600,7 +697,35 @@ function showToast(msg) {
 
 /* ============================================================
    Boot
+   ------------------------------------------------------------
+   - No account yet -> show the Start screen (language + signup)
+     for first-time setup only.
+   - Account exists -> skip straight to the dashboard, every time.
+     No language screen, no passkey prompt. There is no automatic
+     lock — the passkey is asked for only at signup (to create the
+     encryption key), when updating medical info / contacts, or if
+     the user explicitly taps "Log out".
+   - The unlock screen below is reached after a manual logout, or
+     in the rare case the browser has lost the cached key on its
+     own.
    ============================================================ */
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
   setLanguage(currentLang);
+
+  if (!hasStoredAccount()) {
+    return; // screen-start is already the active screen by default
+  }
+
+  const profile = await tryAutoUnlock();
+  if (profile) {
+    currentProfile = profile;
+    if (profile.language) setLanguage(profile.language);
+    enterDashboard();
+    return;
+  }
+
+  showScreen('screen-auth');
+  document.getElementById('view-signup').style.display = 'none';
+  document.getElementById('view-unlock').style.display = 'block';
+  applyTranslations();
 });
